@@ -1,0 +1,94 @@
+# treasury-cash-fx-pipeline
+
+A production-style analytics engineering project that models a payments company's treasury data
+on BigQuery (and Snowflake) with dbt.
+
+> Status: work in progress. Sections marked _TBD_ are filled in as each milestone lands.
+
+## Problem statement
+
+A treasury team at a multi-currency payments company asks three questions every day:
+
+1. **Cash position:** what is our cash position by currency today, and how did it move?
+2. **FX exposure:** what are our non-GBP balances worth in GBP at daily ECB rates, and how
+   sensitive is that to a ±5% rate move?
+3. **Forecast:** what will our cash position look like over the next 14 days?
+
+This project builds the pipeline that answers them, from raw payments to a dashboard.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    G[Synthetic payments generator<br/>Python + Faker] --> L[Loader<br/>Python]
+    F[Frankfurter API<br/>daily ECB FX rates] --> L
+    L --> BQ[(BigQuery<br/>raw)]
+    L -. flag .-> SF[(Snowflake<br/>RAW)]
+    BQ --> D[dbt<br/>staging → intermediate → marts]
+    SF -.-> D
+    D --> P[Prophet forecast<br/>fct_cash_forecast]
+    D --> LS[Looker Studio dashboard]
+    P --> LS
+    GA[GitHub Actions<br/>daily schedule] -.orchestrates.-> F
+    GA -.-> L
+    GA -.-> D
+    GA -.-> P
+```
+
+## Repository layout
+
+| Folder | Purpose |
+| --- | --- |
+| `generator/` | Seeded synthetic data generator (payments, merchants, payouts) and FX rate fetcher |
+| `loader/` | Loads raw tables into BigQuery (`raw`) or Snowflake (`RAW`) |
+| `dbt_project/` | dbt models: staging, intermediate, marts, tests and docs |
+| `forecast/` | Prophet 14-day cash flow forecast and backtest |
+| `tests/` | pytest unit tests for the Python code |
+| `.github/workflows/` | Daily pipeline and pull request CI |
+| `docs/` | Data dictionary, metric definitions and dashboard screenshots |
+
+## How to run locally
+
+Requires Python 3.11 and git.
+
+```powershell
+# 1. Create and activate a virtual environment
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+
+# 2. Install pinned dependencies
+pip install -r requirements.txt
+
+# 3. Install the git hooks (ruff, formatting, secret checks)
+pre-commit install
+
+# 4. Configure credentials
+copy .env.example .env   # then edit .env
+```
+
+Pipeline steps (generate → load → dbt build → forecast): _TBD_
+
+## Key metric definitions
+
+Full definitions live in `docs/metric_definitions.md`.
+
+- **Cash position:** _TBD_
+- **FX exposure:** _TBD_
+- **Settlement lag:** _TBD_
+- **MAPE:** _TBD_
+
+## Dashboard
+
+Screenshots go in `docs/screenshots/`. _TBD_
+
+## Results
+
+Real figures from the build: _TBD_
+
+| Metric | Value |
+| --- | --- |
+| Payments modelled | _TBD_ |
+| Currencies | 8 (GBP, EUR, USD, JPY, AUD, CAD, CHF, SEK) |
+| dbt tests | _TBD_ |
+| 14-day forecast MAPE | _TBD_ |
+| Daily pipeline run time | _TBD_ |
