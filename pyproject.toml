@@ -1,0 +1,21 @@
+[project]
+name = "treasury-cash-fx-pipeline"
+version = "0.1.0"
+description = "Analytics engineering pipeline for treasury cash position, FX exposure and cash flow forecasting."
+requires-python = ">=3.11,<3.12"
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+extend-exclude = ["dbt_project/target", "dbt_project/dbt_packages"]
+
+[tool.ruff.lint]
+# E/W: pycodestyle, F: pyflakes, I: import sorting, B: bugbear, UP: pyupgrade, SIM: simplifications
+select = ["E", "W", "F", "I", "B", "UP", "SIM"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
