@@ -66,7 +66,31 @@ pre-commit install
 copy .env.example .env   # then edit .env
 ```
 
-Pipeline steps (generate → load → dbt build → forecast): _TBD_
+### 1. Generate synthetic data
+
+```powershell
+python -m generator                         # 24 months ending yesterday, seed 42
+python -m generator --end-date 2026-11-30   # fixed window, fully reproducible
+```
+
+Writes `merchants.csv`, `payments.csv`, `payouts.csv` and `manifest.json` (row counts, status
+mix and the number of deliberately messy records) to `data/raw/`.
+
+### 2. Fetch FX rates
+
+```powershell
+python -m generator.fx_rates
+```
+
+Writes daily ECB reference rates (base EUR, business days only) to `data/raw/fx_rates.csv`.
+
+### 3. Run the unit tests
+
+```powershell
+pytest
+```
+
+Remaining steps (load → dbt build → forecast): _TBD_
 
 ## Key metric definitions
 
