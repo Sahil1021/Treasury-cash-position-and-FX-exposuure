@@ -1,0 +1,44 @@
+# --- Secrets and credentials ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p8
+service_account*.json
+*-sa.json
+*credentials*.json
+gcp_key*.json
+keyfile*.json
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# --- Generated data (reproducible from the seeded generator) ---
+data/
+*.parquet
+
+# --- dbt ---
+dbt_project/target/
+dbt_project/dbt_packages/
+dbt_project/logs/
+logs/
+.user.yml
+
+# --- Forecast artefacts ---
+forecast/output/
+
+# --- Editors / OS ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
