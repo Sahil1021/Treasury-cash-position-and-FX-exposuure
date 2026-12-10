@@ -1,0 +1,188 @@
+version: 2
+
+models:
+  - name: int_calendar
+    description: >
+      One row per calendar day from the spine start to a few weeks after today, with a
+      running count of business days used for settlement arithmetic.
+    columns:
+      - name: date_day
+        description: Calendar date.
+        data_tests:
+          - unique
+          - not_null
+      - name: day_of_week
+        description: ISO day of week, 1 = Monday to 7 = Sunday.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+                max_value: 7
+      - name: is_business_day
+        description: True Monday to Friday.
+      - name: business_day_index
+        description: Number of business days from the spine start up to and including this day.
+
+  - name: int_fx_rates_daily
+    description: >
+      A GBP rate for every currency on every calendar day. ECB rates (per EUR) are re-based
+      to GBP, and weekends and holidays carry forward the last published rate.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [date_day, currency_code]
+    columns:
+      - name: date_day
+        description: Calendar date.
+        data_tests:
+          - not_null
+      - name: currency_code
+        description: ISO 4217 code.
+        data_tests:
+          - not_null
+      - name: gbp_per_unit
+        description: GBP value of 1 unit of the currency (1.0 for GBP).
+        data_tests:
+          - not_null
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                max_value: 10
+                strictly: true
+      - name: units_per_gbp
+        description: Units of the currency per 1 GBP.
+      - name: rate_source_date
+        description: ECB date the rate came from. Earlier than date_day when carried forward.
+      - name: is_carried_forward
+        description: True on weekends and ECB holidays.
+
+  - name: int_payments_gbp
+    description: >
+      Every clean payment with amount and fee converted to GBP at the rate of its creation
+      date.
+    columns:
+      - name: payment_id
+        description: Processor payment ID.
+        data_tests:
+          - unique
+          - not_null
+      - name: merchant_id
+        description: Merchant paid.
+      - name: created_at
+        description: When the shopper paid (UTC).
+      - name: created_date
+        description: UTC date of creation, the date of the conversion rate.
+      - name: updated_date
+        description: UTC date of the last status change.
+      - name: currency_code
+        description: Payment currency.
+      - name: payment_method
+        description: card, wallet or bank_transfer.
+      - name: status
+        description: Final status.
+      - name: settlement_date
+        description: Day the funds reached our bank.
+      - name: amount
+        description: Amount in the payment currency.
+      - name: fee_amount
+        description: Fee in the payment currency.
+      - name: gbp_per_unit
+        description: GBP rate used for the conversion.
+      - name: rate_source_date
+        description: ECB date of the rate used.
+      - name: amount_gbp
+        description: Amount in GBP, rounded to pence.
+        data_tests:
+          - not_null
+      - name: fee_amount_gbp
+        description: Fee in GBP, rounded to pence.
+
+  - name: int_settlements
+    description: >
+      Expected versus actual settlement for every payment that should settle (failed
+      payments excluded). Expected date = SLA business days after the first business day on
+      or after creation.
+    columns:
+      - name: payment_id
+        description: Processor payment ID.
+        data_tests:
+          - unique
+          - not_null
+      - name: merchant_id
+        description: Merchant paid.
+      - name: currency_code
+        description: Payment currency.
+      - name: payment_method
+        description: card, wallet or bank_transfer.
+      - name: status
+        description: Final status (never failed here).
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [captured, refunded, charged_back]
+      - name: created_date
+        description: UTC date of creation.
+      - name: sla_business_days
+        description: Agreed settlement time for this method and currency.
+      - name: expected_settlement_date
+        description: Business day the funds should arrive.
+        data_tests:
+          - not_null
+      - name: actual_settlement_date
+        description: Business day the funds arrived. Null while in flight.
+      - name: is_settled
+        description: True once funds have arrived.
+      - name: settlement_lag_days
+        description: Calendar days from creation to settlement.
+      - name: settlement_lag_business_days
+        description: Business days from the first business day on or after creation to settlement.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 1
+                max_value: 10
+      - name: business_days_late
+        description: Business days beyond the SLA (0 if on time, null if not settled).
+      - name: is_late
+        description: True if funds arrived after the expected date.
+      - name: amount
+        description: Amount in the payment currency.
+      - name: amount_gbp
+        description: Amount in GBP at the creation-date rate.
+
+  - name: int_daily_cash_movements
+    description: >
+      Cash moving through our accounts per day and currency: settlement inflows minus
+      payouts, refunds and chargebacks. Every day of the data window appears for every
+      currency, with zeros on quiet days.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [movement_date, currency_code]
+    columns:
+      - name: movement_date
+        description: Day the cash moved.
+        data_tests:
+          - not_null
+      - name: currency_code
+        description: Currency of the movement.
+        data_tests:
+          - not_null
+      - name: settlement_inflows
+        description: Gross amount of payments that settled into our account.
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= 0"
+      - name: payout_outflows
+        description: Amount transferred to merchants.
+      - name: refund_outflows
+        description: Amount refunded to shoppers.
+      - name: chargeback_outflows
+        description: Amount taken back by card schemes after disputes.
+      - name: net_movement
+        description: Inflows minus all outflows.
+      - name: fee_income
+        description: Our fees on the settled payments (memo, already inside inflows).
+      - name: gbp_per_unit
+        description: GBP rate of the day.
