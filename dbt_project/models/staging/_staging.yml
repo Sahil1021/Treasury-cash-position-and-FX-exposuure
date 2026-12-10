@@ -1,0 +1,275 @@
+version: 2
+
+models:
+  - name: stg_payments_deduplicated
+    description: >
+      One row per payment_id. When a payment was delivered more than once, the most recent
+      version (latest updated_at, then latest load) is kept. Each row says why it cannot be
+      used, if it cannot. Feeds `stg_payments` (usable rows) and `stg_payments_rejected`.
+    columns:
+      - name: payment_id
+        description: Processor payment ID, unique after deduplication.
+        data_tests:
+          - unique
+          - not_null
+      - name: merchant_id
+        description: Merchant that received the payment.
+      - name: created_at
+        description: When the shopper paid (UTC).
+      - name: updated_at
+        description: When the status last changed (UTC).
+      - name: amount_minor
+        description: Amount in minor units, as delivered.
+      - name: fee_amount_minor
+        description: Fee in minor units, as delivered.
+      - name: currency_code
+        description: ISO 4217 code, as delivered. Null for some messy records.
+      - name: minor_unit_exponent
+        description: Decimal places of the currency, from the currencies seed.
+      - name: payment_method
+        description: card, wallet or bank_transfer.
+      - name: status
+        description: captured, refunded, charged_back or failed.
+      - name: settlement_date
+        description: Day the funds reached our bank. Null if failed or not settled yet.
+      - name: delivery_count
+        description: How many times this payment_id was delivered. More than 1 means duplicates.
+      - name: loaded_at
+        description: When the row's batch was loaded into the warehouse.
+      - name: rejection_reason
+        description: >
+          Why the payment cannot be used: missing_currency, unknown_currency or
+          non_positive_amount. Null for usable payments.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [missing_currency, unknown_currency, non_positive_amount]
+
+  - name: stg_payments
+    description: >
+      Clean payments, one row per payment: deduplicated, with a known currency and a positive
+      amount. Amounts are converted from minor units to decimals using the currency's
+      exponent (pence and cents divide by 100, yen by 1).
+    data_tests:
+      - dbt_expectations.expect_table_row_count_to_be_between:
+          arguments:
+            min_value: 1000000
+    columns:
+      - name: payment_id
+        description: Processor payment ID.
+        data_tests:
+          - unique
+          - not_null
+          - dbt_expectations.expect_column_values_to_match_regex:
+              arguments:
+                regex: "^pay_[0-9a-f]{16}$"
+      - name: merchant_id
+        description: Merchant that received the payment.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('stg_merchants')
+                field: merchant_id
+      - name: created_at
+        description: When the shopper paid (UTC).
+        data_tests:
+          - not_null
+      - name: created_date
+        description: UTC calendar date of created_at.
+      - name: updated_at
+        description: When the status last changed (UTC). Equals created_at for captures.
+      - name: updated_date
+        description: UTC calendar date of updated_at. The cash date for refunds and chargebacks.
+      - name: currency_code
+        description: ISO 4217 code of the payment.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('currencies')
+                field: currency_code
+      - name: payment_method
+        description: card, wallet or bank_transfer.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [card, wallet, bank_transfer]
+      - name: status
+        description: >
+          Final status. captured = money kept; refunded = sent back by the merchant;
+          charged_back = taken back after a dispute; failed = never collected.
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [captured, refunded, charged_back, failed]
+      - name: settlement_date
+        description: Day the funds reached our bank. Null if failed or still in flight.
+      - name: amount_minor
+        description: Amount in minor units.
+      - name: fee_amount_minor
+        description: Fee in minor units.
+      - name: amount
+        description: Amount in the payment currency, as a decimal.
+        data_tests:
+          - not_null
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                inclusive: false
+      - name: fee_amount
+        description: Our fee in the payment currency. Zero for failed payments.
+        data_tests:
+          - dbt_utils.expression_is_true:
+              arguments:
+                expression: ">= 0"
+      - name: had_duplicate_delivery
+        description: True if the processor delivered this payment more than once.
+      - name: loaded_at
+        description: When the row's batch was loaded into the warehouse.
+
+  - name: stg_payments_rejected
+    description: >
+      Quarantined payments that cannot be used, with the reason. Kept for investigation so
+      nothing disappears silently. The singular test `assert_payments_reconcile_raw_to_staging`
+      checks that clean plus rejected payments account for every distinct raw payment_id.
+    columns:
+      - name: payment_id
+        description: Processor payment ID.
+        data_tests:
+          - unique
+      - name: merchant_id
+        description: Merchant that received the payment.
+      - name: created_at
+        description: When the shopper paid (UTC).
+      - name: amount_minor
+        description: Amount in minor units, as delivered.
+      - name: currency_code
+        description: Currency as delivered (may be null).
+      - name: status
+        description: Status as delivered.
+      - name: rejection_reason
+        description: Why the payment was rejected.
+        data_tests:
+          - not_null
+      - name: loaded_at
+        description: When the row's batch was loaded into the warehouse.
+
+  - name: stg_merchants
+    description: Merchant reference data, renamed and typed.
+    columns:
+      - name: merchant_id
+        description: Merchant ID.
+        data_tests:
+          - unique
+          - not_null
+      - name: merchant_name
+        description: Registered company name.
+      - name: sector
+        description: Business sector.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [travel, food_delivery, subscriptions, retail, gaming]
+      - name: home_currency_code
+        description: Currency the merchant mainly trades in.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('currencies')
+                field: currency_code
+      - name: country_code
+        description: ISO 3166 country of the merchant.
+      - name: volume_share
+        description: Generator weight for the merchant's share of payment volume.
+      - name: payout_schedule
+        description: daily or weekly (Mondays).
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [daily, weekly]
+      - name: onboarded_date
+        description: Date the merchant joined.
+      - name: loaded_at
+        description: When the row's batch was loaded into the warehouse.
+
+  - name: stg_payouts
+    description: Transfers to merchants, with amounts converted from minor units to decimals.
+    columns:
+      - name: payout_id
+        description: Payout ID (merchant, currency and date).
+        data_tests:
+          - unique
+          - not_null
+      - name: merchant_id
+        description: Merchant paid.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('stg_merchants')
+                field: merchant_id
+      - name: currency_code
+        description: Currency of the transfer.
+      - name: payout_date
+        description: Day the money left our account.
+        data_tests:
+          - not_null
+      - name: period_start
+        description: First day of flows the payout covers.
+      - name: period_end
+        description: Last day of flows the payout covers, always before payout_date.
+      - name: status
+        description: Payout status (paid).
+      - name: amount_minor
+        description: Amount in minor units.
+      - name: amount
+        description: Amount paid, in the payout currency.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                inclusive: false
+      - name: loaded_at
+        description: When the row's batch was loaded into the warehouse.
+    data_tests:
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "period_end < payout_date"
+
+  - name: stg_fx_rates
+    description: >
+      ECB reference rates as published (units of currency per 1 EUR, business days only),
+      plus a EUR row with rate 1 for every published day.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [rate_date, quote_currency_code]
+    columns:
+      - name: rate_date
+        description: ECB publication date.
+        data_tests:
+          - not_null
+      - name: base_currency_code
+        description: Always EUR.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [EUR]
+      - name: quote_currency_code
+        description: Currency quoted against EUR.
+        data_tests:
+          - relationships:
+              arguments:
+                to: ref('currencies')
+                field: currency_code
+      - name: units_per_eur
+        description: Units of the quote currency per 1 EUR.
+        data_tests:
+          - dbt_expectations.expect_column_values_to_be_between:
+              arguments:
+                min_value: 0
+                max_value: 1000
+                strictly: true
+      - name: loaded_at
+        description: When the row's batch was loaded into the warehouse.

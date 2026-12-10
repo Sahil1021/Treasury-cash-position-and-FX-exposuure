@@ -1,0 +1,60 @@
+version: 2
+
+sources:
+  - name: raw
+    description: >
+      Raw tables written by the Python loader (`python -m loader`), one per CSV, with every
+      row kept as delivered. Each row carries `_loaded_at`, the time its batch landed.
+      Tests here run with severity `warn`: they are expected to find the deliberately messy
+      records, and report how many there are, without stopping the build.
+    database: "{{ target.database }}"
+    schema: "{{ env_var('RAW_SCHEMA', 'raw') }}"
+    config:
+      loaded_at_field: _loaded_at
+      freshness:
+        warn_after: { count: 26, period: hour }
+        error_after: { count: 50, period: hour }
+
+    tables:
+      - name: payments
+        description: One row per payment attempt, as received from the payment processor.
+        columns:
+          - name: payment_id
+            description: Processor payment ID. Should be unique, but duplicate deliveries happen.
+            data_tests:
+              - not_null
+              - unique:
+                  config:
+                    severity: warn
+          - name: currency
+            description: ISO 4217 currency code. Occasionally missing.
+            data_tests:
+              - not_null:
+                  config:
+                    severity: warn
+          - name: amount
+            description: Amount in minor units. Should always be positive.
+            data_tests:
+              - dbt_utils.accepted_range:
+                  arguments:
+                    min_value: 1
+                  config:
+                    severity: warn
+
+      - name: merchants
+        description: Merchant reference data.
+
+      - name: payouts
+        description: Transfers to merchants, one per merchant, currency and payout day.
+
+      - name: fx_rates
+        description: >
+          Daily ECB reference rates from the Frankfurter API, quoted as units of currency
+          per 1 EUR, for ECB business days only.
+        # Freshness here is about the data itself: the newest ECB rate date, not the load time.
+        config:
+          loaded_at_field: "cast(rate_date as timestamp)"
+          freshness:
+            # ECB rates skip weekends and holidays, so allow a long weekend before warning.
+            warn_after: { count: 4, period: day }
+            error_after: { count: 7, period: day }
