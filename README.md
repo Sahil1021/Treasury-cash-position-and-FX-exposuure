@@ -90,7 +90,19 @@ Writes daily ECB reference rates (base EUR, business days only) to `data/raw/fx_
 pytest
 ```
 
-Remaining steps (load → dbt build → forecast): _TBD_
+### 4. Load into the warehouse
+
+One-time setup of the BigQuery sandbox and service account: see
+[docs/setup_bigquery.md](docs/setup_bigquery.md).
+
+```powershell
+python -m loader                      # BigQuery dataset `raw`
+python -m loader --target snowflake   # Snowflake schema RAW
+```
+
+Each run replaces the four raw tables, adds a `_loaded_at` timestamp and checks row counts.
+
+Remaining steps (dbt build → forecast): _TBD_
 
 ## Key metric definitions
 
