@@ -1,0 +1,41 @@
+name: treasury
+version: "1.0.0"
+config-version: 2
+profile: treasury
+
+model-paths: ["models"]
+seed-paths: ["seeds"]
+test-paths: ["tests"]
+macro-paths: ["macros"]
+target-path: "target"
+clean-targets: ["target", "dbt_packages"]
+
+vars:
+  # Size of the FX shock used for the sensitivity in fct_fx_exposure (5% = 0.05).
+  fx_shock_pct: 0.05
+  # First day of the date spine. Must be on or before the first FX rate and payment.
+  spine_start_date: "2024-10-01"
+  # Days after today that the date spine extends to, so the 14-day forecast has dates.
+  spine_days_ahead: 30
+  # Monday used as the reference point for weekday maths that runs on any warehouse.
+  reference_monday: "2024-01-01"
+
+models:
+  treasury:
+    staging:
+      +schema: staging
+      +materialized: view
+    intermediate:
+      +schema: intermediate
+      +materialized: table
+    marts:
+      +schema: marts
+      +materialized: table
+
+seeds:
+  treasury:
+    +schema: reference
+
+data_tests:
+  treasury:
+    +severity: error
