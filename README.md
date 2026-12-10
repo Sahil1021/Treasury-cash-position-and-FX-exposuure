@@ -102,7 +102,24 @@ python -m loader --target snowflake   # Snowflake schema RAW
 
 Each run replaces the four raw tables, adds a `_loaded_at` timestamp and checks row counts.
 
-Remaining steps (dbt build → forecast): _TBD_
+### 5. Transform and test with dbt
+
+dbt reads its settings from environment variables, so run it through `dotenv` to pick up
+`.env`. `DBT_PROJECT_DIR` and `DBT_PROFILES_DIR` in `.env` let you run it from the repo root.
+
+```powershell
+dotenv run -- dbt deps               # install dbt_utils and dbt_expectations
+dotenv run -- dbt source freshness   # is the raw data recent enough?
+dotenv run -- dbt build              # seeds, models and tests, in dependency order
+dotenv run -- dbt docs generate
+dotenv run -- dbt docs serve         # browse docs and the lineage graph at localhost:8080
+```
+
+Models are layered: `staging` (views: dedupe, quarantine bad rows, minor units to decimals),
+`intermediate` (FX carry-forward, GBP conversion, settlements, cash movements) and `marts`
+(cash position, FX exposure, settlement performance, dimensions).
+
+Remaining steps (forecast): _TBD_
 
 ## Key metric definitions
 
