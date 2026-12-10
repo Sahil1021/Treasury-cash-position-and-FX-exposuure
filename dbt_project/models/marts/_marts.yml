@@ -1,0 +1,241 @@
+version: 2
+
+models:
+  - name: fct_daily_cash_position
+    description: >
+      Daily cash position per currency, in the currency and in GBP. Answers "how much cash
+      do we hold in each currency today, and how did it move?". The GBP change from one day
+      to the next splits into the day's cash flow (net_movement_gbp) and the revaluation of
+      the balance already held (fx_revaluation_gbp).
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [position_date, currency_code]
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "opening_balance + net_movement = closing_balance"
+    columns:
+      - name: position_date
+        description: Date of the position (end of day, UTC).
+        data_tests:
+          - not_null
+      - name: currency_code
+        description: Currency held.
+        data_tests:
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_currency')
+                field: currency_code
+      - name: opening_balance
+        description: Balance at the start of the day, in the currency.
+      - name: settlement_inflows
+        description: Payments that settled into our account that day.
+      - name: payout_outflows
+        description: Transfers to merchants that day.
+      - name: refund_outflows
+        description: Refunds sent to shoppers that day.
+      - name: chargeback_outflows
+        description: Chargebacks taken back that day.
+      - name: net_movement
+        description: Inflows minus outflows.
+      - name: closing_balance
+        description: Balance at the end of the day, in the currency.
+        data_tests:
+          - not_null
+      - name: fee_income
+        description: Fees earned on the day's settlements (memo).
+      - name: gbp_per_unit
+        description: GBP rate used for the day (carried forward on weekends and holidays).
+      - name: opening_balance_gbp
+        description: Previous day's closing balance in GBP.
+      - name: net_movement_gbp
+        description: The day's net movement converted at the day's rate.
+      - name: fx_revaluation_gbp
+        description: Change in GBP value of the balance held, caused by the rate moving.
+      - name: closing_balance_gbp
+        description: Closing balance revalued at the day's rate.
+      - name: is_latest_date
+        description: True for the most recent position date.
+
+  - name: fct_fx_exposure
+    description: >
+      FX exposure per non-GBP currency and day: the open balance, its GBP value and the GBP
+      gain or loss if the currency moved by the configured shock (var fx_shock_pct, 5%)
+      against GBP. Answers "how exposed are we to FX moves?".
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [position_date, currency_code]
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "gbp_impact_if_currency_rises = -gbp_impact_if_currency_falls"
+    columns:
+      - name: position_date
+        description: Date of the position.
+        data_tests:
+          - not_null
+      - name: currency_code
+        description: Non-GBP currency held.
+        data_tests:
+          - accepted_values:
+              arguments:
+                values: [EUR, USD, JPY, AUD, CAD, CHF, SEK]
+      - name: open_balance
+        description: Closing balance in the currency, the amount exposed to rate moves.
+      - name: gbp_per_unit
+        description: GBP rate of the day.
+      - name: exposure_gbp
+        description: open_balance converted to GBP.
+      - name: share_of_gross_exposure
+        description: This currency's share of the day's total absolute exposure.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: shock_pct
+        description: Size of the rate shock (0.05 = 5%).
+      - name: gbp_impact_if_currency_rises
+        description: GBP gain if the currency strengthens by shock_pct against GBP.
+      - name: gbp_impact_if_currency_falls
+        description: GBP loss if the currency weakens by shock_pct against GBP.
+      - name: is_latest_date
+        description: True for the most recent position date.
+
+  - name: fct_settlement_performance
+    description: >
+      Settlement lag distribution per month of creation, payment method and currency, in
+      business days, with counts per lag bucket and the on-time rate against the SLA.
+    data_tests:
+      - dbt_utils.unique_combination_of_columns:
+          arguments:
+            combination_of_columns: [created_month, payment_method, currency_code]
+      - dbt_utils.expression_is_true:
+          arguments:
+            expression: "settled_t1 + settled_t2 + settled_t3 + settled_t4_plus = settled_payments"
+    columns:
+      - name: created_month
+        description: First day of the month the payments were created.
+        data_tests:
+          - not_null
+      - name: payment_method
+        description: card, wallet or bank_transfer.
+      - name: currency_code
+        description: Payment currency.
+      - name: payments
+        description: Payments expected to settle.
+      - name: settled_payments
+        description: Payments whose funds have arrived.
+      - name: pending_payments
+        description: Payments still in flight.
+      - name: sla_business_days
+        description: Agreed settlement time.
+      - name: avg_lag_business_days
+        description: Average business days to settle.
+      - name: avg_lag_calendar_days
+        description: Average calendar days to settle.
+      - name: max_lag_business_days
+        description: Slowest settlement in business days.
+      - name: settled_t1
+        description: Payments settled 1 business day after creation.
+      - name: settled_t2
+        description: Payments settled after 2 business days.
+      - name: settled_t3
+        description: Payments settled after 3 business days.
+      - name: settled_t4_plus
+        description: Payments settled after 4 or more business days.
+      - name: settled_on_time
+        description: Settled on or before the expected date.
+      - name: settled_late
+        description: Settled after the expected date.
+      - name: on_time_rate
+        description: settled_on_time / settled_payments.
+        data_tests:
+          - dbt_utils.accepted_range:
+              arguments:
+                min_value: 0
+                max_value: 1
+      - name: volume_gbp
+        description: GBP value of the payments.
+
+  - name: dim_merchants
+    description: One row per merchant, with lifetime payment activity.
+    columns:
+      - name: merchant_id
+        description: Merchant ID.
+        data_tests:
+          - unique
+          - not_null
+      - name: merchant_name
+        description: Registered company name.
+      - name: sector
+        description: Business sector.
+      - name: home_currency_code
+        description: Currency the merchant mainly trades in.
+      - name: country_code
+        description: ISO 3166 country.
+      - name: payout_schedule
+        description: daily or weekly.
+      - name: onboarded_date
+        description: Date the merchant joined.
+      - name: first_payment_date
+        description: First payment in the data window.
+      - name: last_payment_date
+        description: Most recent payment.
+      - name: lifetime_payments
+        description: Payment attempts in the data window.
+      - name: lifetime_volume_gbp
+        description: GBP value of non-failed payments.
+
+  - name: dim_currency
+    description: The eight currencies held, with minor units and the latest GBP rate.
+    columns:
+      - name: currency_code
+        description: ISO 4217 code.
+        data_tests:
+          - unique
+          - not_null
+      - name: currency_name
+        description: English name.
+      - name: minor_unit_exponent
+        description: Decimal places.
+      - name: is_reporting_currency
+        description: True for GBP.
+      - name: latest_gbp_per_unit
+        description: GBP value of 1 unit at the latest available rate.
+        data_tests:
+          - not_null
+      - name: latest_rate_date
+        description: ECB date of that rate.
+
+  - name: dim_date
+    description: Calendar with weekday, business-day and month-end flags for reporting.
+    columns:
+      - name: date_day
+        description: Calendar date.
+        data_tests:
+          - unique
+          - not_null
+      - name: year
+        description: Calendar year.
+      - name: quarter
+        description: Calendar quarter (1-4).
+      - name: month
+        description: Month number (1-12).
+      - name: day_of_month
+        description: Day of the month.
+      - name: day_of_week
+        description: ISO day of week, 1 = Monday.
+      - name: day_name
+        description: Monday to Sunday.
+      - name: is_weekend
+        description: True on Saturday and Sunday.
+      - name: is_business_day
+        description: True Monday to Friday.
+      - name: business_day_index
+        description: Running count of business days.
+      - name: is_month_end
+        description: True on the last day of the month.
+      - name: month_start_date
+        description: First day of the month.
