@@ -1,0 +1,9 @@
+currency_code,currency_name,minor_unit_exponent,is_reporting_currency
+GBP,Pound sterling,2,true
+EUR,Euro,2,false
+USD,US dollar,2,false
+JPY,Japanese yen,0,false
+AUD,Australian dollar,2,false
+CAD,Canadian dollar,2,false
+CHF,Swiss franc,2,false
+SEK,Swedish krona,2,false
