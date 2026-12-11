@@ -123,6 +123,15 @@ def test_snowflake_settings_need_a_secret(monkeypatch):
         SnowflakeSettings.from_env()
 
 
+def test_snowflake_timestamps_become_plain_utc(data_dir):
+    df = read_raw_csv(RAW_TABLES["payments"], data_dir, LOADED_AT)
+    out = load.to_utc_naive(df)
+    assert out["created_at"].dt.tz is None
+    assert out["created_at"].iloc[0] == df["created_at"].iloc[0].tz_localize(None)
+    assert out["_loaded_at"].iloc[0] == pd.Timestamp("2026-01-02 03:04:05")
+    assert df["created_at"].dt.tz is not None  # the input is left untouched
+
+
 # --- BigQuery load, with a fake client ---------------------------------------------------
 
 
