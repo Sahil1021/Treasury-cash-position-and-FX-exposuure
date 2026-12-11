@@ -119,6 +119,13 @@ Models are layered: `staging` (views: dedupe, quarantine bad rows, minor units t
 `intermediate` (FX carry-forward, GBP conversion, settlements, cash movements) and `marts`
 (cash position, FX exposure, settlement performance, dimensions).
 
+The same models run on Snowflake (setup: [docs/setup_snowflake.md](docs/setup_snowflake.md)):
+
+```powershell
+dotenv run -- python -m loader --target snowflake
+dotenv run -- dbt build --target snowflake
+```
+
 Remaining steps (forecast): _TBD_
 
 ## Key metric definitions
