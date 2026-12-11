@@ -19,6 +19,8 @@ treasury:
       type: snowflake
       account: "{{ env_var('SNOWFLAKE_ACCOUNT', '') }}"
       user: "{{ env_var('SNOWFLAKE_USER', '') }}"
+      # Key-pair authentication for a service user; a password is only a fallback.
+      private_key_path: "{{ env_var('SNOWFLAKE_PRIVATE_KEY_PATH', '') }}"
       password: "{{ env_var('SNOWFLAKE_PASSWORD', '') }}"
       role: "{{ env_var('SNOWFLAKE_ROLE', '') }}"
       warehouse: "{{ env_var('SNOWFLAKE_WAREHOUSE', '') }}"
