@@ -27,6 +27,7 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger("snowflake").setLevel(logging.WARNING)  # the connector logs every query
     load_dotenv()  # reads .env if present; real environment variables take precedence
 
     t0 = time.perf_counter()

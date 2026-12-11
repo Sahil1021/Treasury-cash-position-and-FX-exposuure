@@ -164,6 +164,20 @@ class SnowflakeSettings:
         )
 
 
+def to_utc_naive(df: pd.DataFrame) -> pd.DataFrame:
+    """Drop the time zone from UTC timestamps so Snowflake stores them as TIMESTAMP_NTZ.
+
+    A time-zone-aware column becomes TIMESTAMP_LTZ, which Snowflake shows and casts to dates
+    in the session's time zone (America/Los_Angeles by default). A payment at 02:00 UTC
+    would then fall on the previous day. Storing plain UTC wall-clock time avoids that.
+    """
+    out = df.copy()
+    for col in out.columns:
+        if isinstance(out[col].dtype, pd.DatetimeTZDtype):
+            out[col] = out[col].dt.tz_convert("UTC").dt.tz_localize(None)
+    return out
+
+
 def load_snowflake(frames: dict[str, pd.DataFrame], settings: SnowflakeSettings) -> dict[str, int]:
     """Replace each raw table in Snowflake and return the row count it now holds."""
     import snowflake.connector
@@ -175,6 +189,8 @@ def load_snowflake(frames: dict[str, pd.DataFrame], settings: SnowflakeSettings)
         "warehouse": settings.warehouse,
         "database": settings.database,
         "role": settings.role,
+        "timezone": "UTC",
+        "enable_server_session_keep_alive_auto_detection": False,
     }
     if settings.private_key_file:
         params["private_key_file"] = settings.private_key_file
@@ -189,7 +205,7 @@ def load_snowflake(frames: dict[str, pd.DataFrame], settings: SnowflakeSettings)
             t0 = time.perf_counter()
             ok, _, rows, _ = write_pandas(
                 conn,
-                df,
+                to_utc_naive(df),
                 table_name=name.upper(),
                 schema=settings.schema,
                 auto_create_table=True,
