@@ -206,6 +206,7 @@ def write_bigquery(client, df: pd.DataFrame, table_id: str) -> None:
     from google.cloud import bigquery
 
     job_config = bigquery.LoadJobConfig(write_disposition="WRITE_TRUNCATE")
+    client.delete_table(table_id, not_found_ok=True)  # resets the sandbox's 60-day expiry
     client.load_table_from_dataframe(df, table_id, job_config=job_config).result()
     log.info("Wrote %s rows to %s", len(df), table_id)
 

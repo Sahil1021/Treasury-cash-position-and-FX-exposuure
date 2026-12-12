@@ -118,6 +118,10 @@ def load_bigquery(frames: dict[str, pd.DataFrame], settings: BigQuerySettings) -
             write_disposition=bigquery.WriteDisposition.WRITE_TRUNCATE,
         )
         t0 = time.perf_counter()
+        # In the BigQuery sandbox a table expires 60 days after it was created, and a
+        # WRITE_TRUNCATE load keeps the original creation time. Dropping the table first
+        # means each daily load resets the 60-day clock.
+        client.delete_table(table_id, not_found_ok=True)
         client.load_table_from_dataframe(df, table_id, job_config=job_config).result()
         rows = client.get_table(table_id).num_rows
         if rows != len(df):

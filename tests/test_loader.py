@@ -138,12 +138,17 @@ def test_snowflake_timestamps_become_plain_utc(data_dir):
 class FakeClient:
     def __init__(self, rows_reported=None, **_):
         self.loads = []
+        self.calls = []
         self.rows_reported = rows_reported
 
     def create_dataset(self, dataset, exists_ok):
         self.dataset = dataset
 
+    def delete_table(self, table_id, not_found_ok):
+        self.calls.append(("delete", table_id))
+
     def load_table_from_dataframe(self, df, table_id, job_config):
+        self.calls.append(("load", table_id))
         self.loads.append((table_id, len(df), job_config))
         self._last = len(df)
         return SimpleNamespace(result=lambda: None)
@@ -163,6 +168,8 @@ def test_load_bigquery_truncates_and_checks_counts(monkeypatch, data_dir):
     assert table_id == "demo.raw.merchants"
     assert config.write_disposition == bigquery.WriteDisposition.WRITE_TRUNCATE
     assert client.dataset.location == "EU"
+    # dropped before loading, so the sandbox's 60-day expiry restarts on every load
+    assert client.calls == [("delete", "demo.raw.merchants"), ("load", "demo.raw.merchants")]
 
 
 def test_load_bigquery_fails_on_row_count_mismatch(monkeypatch, data_dir):
