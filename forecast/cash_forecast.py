@@ -3,8 +3,10 @@
 What it does:
 1. Reads the daily GBP net cash flow (all currencies combined) from fct_daily_cash_position.
 2. Trains Prophet on that flow. Weekly seasonality (no settlements at weekends, payouts every
-   day), yearly seasonality and named peak days (Black Friday, Christmas, month-end) are the
-   patterns it learns.
+   day) and named peak days (Black Friday, Christmas, month-end) are the patterns it learns.
+   Yearly seasonality is only switched on with at least two years of history: with less,
+   Prophet cannot tell a yearly cycle from the trend, and the named peaks already capture
+   the seasonal spikes that matter.
 3. Projects the cash position: today's closing balance plus the cumulative forecast flows.
    The band comes from Prophet's simulated paths, summed day by day, so the uncertainty
    widens with the horizon as it should.
@@ -59,7 +61,7 @@ def load_daily_series(client, project: str, dataset: str) -> pd.DataFrame:
         group by 1
         order by 1
     """
-    df = client.query(sql).to_dataframe()
+    df = client.query(sql).to_dataframe(create_bqstorage_client=False)
     df["ds"] = pd.to_datetime(df["ds"])
     df[["y", "position"]] = df[["y", "position"]].astype(float)
     return df
@@ -97,7 +99,7 @@ def make_model(history: pd.DataFrame):
     years = history["ds"].dt.year
     return Prophet(
         weekly_seasonality=True,
-        yearly_seasonality=True,
+        yearly_seasonality=len(history) >= 730,
         daily_seasonality=False,
         holidays=build_holidays(int(years.min()), int(years.max()) + 1),
         interval_width=INTERVAL_WIDTH,
