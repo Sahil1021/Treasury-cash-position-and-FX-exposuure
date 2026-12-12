@@ -126,7 +126,18 @@ dotenv run -- python -m loader --target snowflake
 dotenv run -- dbt build --target snowflake
 ```
 
-Remaining steps (forecast): _TBD_
+### 6. Forecast the next 14 days
+
+```powershell
+python -m forecast.cash_forecast             # backtest, forecast, write to BigQuery
+python -m forecast.cash_forecast --dry-run   # same, without writing
+```
+
+Prophet is trained on the daily GBP net cash flow (weekly and yearly seasonality, plus Black
+Friday, Christmas and month-end effects). The 14-day cash position is today's balance plus
+the cumulative forecast flows, with an 80% band from Prophet's simulated paths. A rolling
+backtest (8 cut-offs, 14 days each) measures MAPE on the cash position. Results go to
+`analytics_marts.fct_cash_forecast` and `analytics_marts.fct_cash_forecast_backtest`.
 
 ## Key metric definitions
 
