@@ -1,0 +1,97 @@
+# Runs the whole pipeline once a day, and on demand from the Actions tab.
+# generate data -> fetch ECB rates -> load to BigQuery raw -> dbt build -> 14-day forecast
+name: Daily pipeline
+
+on:
+  schedule:
+    # 06:30 UTC every day. The ECB publishes reference rates around 16:00 CET on business
+    # days, so yesterday's rates are always available by then.
+    - cron: "30 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never let two runs write to the same tables at once.
+concurrency:
+  group: daily-pipeline
+  cancel-in-progress: false
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+      BQ_LOCATION: EU
+      BQ_RAW_DATASET: raw
+      BQ_DBT_DATASET: analytics
+      DBT_TARGET: bigquery
+      DBT_PROJECT_DIR: dbt_project
+      DBT_PROFILES_DIR: dbt_project
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      # Writes the service account key from the GCP_SA_KEY secret to a temporary file and
+      # points GOOGLE_APPLICATION_CREDENTIALS at it, for the BigQuery client and dbt.
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@v3
+        with:
+          credentials_json: ${{ secrets.GCP_SA_KEY }}
+
+      - name: Generate synthetic payments, merchants and payouts
+        run: python -m generator
+
+      - name: Fetch ECB FX rates
+        run: python -m generator.fx_rates
+
+      - name: Load raw tables to BigQuery
+        run: python -m loader --target bigquery
+
+      - name: Install dbt packages
+        run: dbt deps
+
+      - name: Check source freshness
+        run: dbt source freshness
+
+      - name: Build and test dbt models
+        run: dbt build
+
+      - name: Forecast the next 14 days
+        run: python -m forecast.cash_forecast
+
+      - name: Write run summary
+        if: always()
+        run: |
+          {
+            echo "## Daily pipeline"
+            if [ -f data/raw/manifest.json ]; then
+              echo "### Generated data"; echo '```json'; cat data/raw/manifest.json; echo '```'
+            fi
+            if [ -f forecast/output/metrics.json ]; then
+              echo "### Forecast"; echo '```json'; cat forecast/output/metrics.json; echo '```'
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep run outputs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pipeline-run-${{ github.run_number }}
+          retention-days: 14
+          if-no-files-found: ignore
+          path: |
+            data/raw/manifest.json
+            forecast/output/metrics.json
+            dbt_project/target/run_results.json
+            dbt_project/target/sources.json
