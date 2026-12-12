@@ -1,5 +1,8 @@
 # treasury-cash-fx-pipeline
 
+[![CI](https://github.com/Sahil1021/Treasury-cash-position-and-FX-exposuure/actions/workflows/ci.yml/badge.svg)](https://github.com/Sahil1021/Treasury-cash-position-and-FX-exposuure/actions/workflows/ci.yml)
+[![Daily pipeline](https://github.com/Sahil1021/Treasury-cash-position-and-FX-exposuure/actions/workflows/daily_pipeline.yml/badge.svg)](https://github.com/Sahil1021/Treasury-cash-position-and-FX-exposuure/actions/workflows/daily_pipeline.yml)
+
 A production-style analytics engineering project that models a payments company's treasury data
 on BigQuery (and Snowflake) with dbt.
 
@@ -139,6 +142,18 @@ of history). The 14-day cash position is today's balance plus
 the cumulative forecast flows, with an 80% band from Prophet's simulated paths. A rolling
 backtest (8 cut-offs, 14 days each) measures MAPE on the cash position. Results go to
 `analytics_marts.fct_cash_forecast` and `analytics_marts.fct_cash_forecast_backtest`.
+
+## Automation (GitHub Actions)
+
+- **Daily pipeline** (`.github/workflows/daily_pipeline.yml`): every day at 06:30 UTC, and on demand,
+  it regenerates the data window ending yesterday, fetches ECB rates, loads BigQuery, runs
+  `dbt source freshness` and `dbt build`, then writes the forecast. The run summary shows the row
+  counts and forecast metrics.
+- **CI** (`.github/workflows/ci.yml`): on every pull request and push to `main` it runs ruff, pytest,
+  then `dbt compile` and `dbt build` into separate `ci_*` datasets, so the dashboard tables are
+  never touched by unmerged code.
+
+Setup (two repository secrets): [docs/setup_github_actions.md](docs/setup_github_actions.md).
 
 ## Key metric definitions
 
